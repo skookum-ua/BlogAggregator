@@ -3,14 +3,13 @@ package config
 import (
 	"os"
 	"encoding/json"
-
 	"path/filepath"
 
 )
 
 type Config struct {
-	url string `json:"db_url"`
-	username string `json:"current_user_name"`
+	Url string `json:"db_url"`
+	Username string `json:"current_user_name"`
 }
 
 func getConfigFilePath() (string, error){
@@ -40,7 +39,7 @@ func Read () (Config, error){
 
 func (c Config) SetUser(username string) error {
 	configPath,_ := getConfigFilePath()
-	c.username = username
+	c.Username = username
 	jsonData, err := json.Marshal(c)
 	if err != nil {
 			return err
