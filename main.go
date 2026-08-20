@@ -1,27 +1,34 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"errors"
-	"os"
 	"fmt"
+	"os"
+	"time"
+	"github.com/google/uuid"
+	_ "github.com/lib/pq"
 	"github.com/skookum-ua/BlogAggregator/internal/config"
+	"github.com/skookum-ua/BlogAggregator/internal/database"
 )
 
-type state struct{
+type state struct {
+	db   *database.Queries
 	conf *config.Config
 }
 
-type command struct{
+type command struct {
 	name string
 	args []string
 }
 
-type commands struct{
+type commands struct {
 	commands map[string]func(*state, command) error
 }
 
 func (c *commands) run(s *state, cmd command) error {
-	f:= c.commands[cmd.name]
+	f := c.commands[cmd.name]
 	err := f(s, cmd)
 	if err != nil {
 		return err
@@ -33,29 +40,74 @@ func (c *commands) register(name string, f func(*state, command) error) {
 	c.commands[name] = f
 }
 
-func handlerLogin (s *state, cmd command) error {
+func handlerLogin(s *state, cmd command) error {
 	if len(cmd.args) == 0 {
 		err := errors.New("no arguments")
 		return err
 	}
-	err := s.conf.SetUser(cmd.args[0])
+	_, err := s.db.GetUser(context.Background(), cmd.args[0])
 	if err != nil {
-			return err
-		}
-	fmt.Printf("%s\n",s.conf.Username)
+		fmt.Printf("No such user registered: %s\n", cmd.args[0])
+		return err
+	}
+	err = s.conf.SetUser(cmd.args[0])
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s\n", s.conf.Username)
 	return nil
 }
 
+func handlerRegister(s *state, cmd command) error {
+	if len(cmd.args) == 0 {
+		err := errors.New("no name")
+		return err
+	}
+	_, err := s.db.GetUser(context.Background(), cmd.args[0])
+	if err != nil {
+		if  errors.Is(err, sql.ErrNoRows) {
+			par := database.CreateUserParams{
+				ID:        uuid.New(),
+				Name:      cmd.args[0],
+				CreatedAt: time.Now(),
+				UpdatedAt: time.Now(),
+			}
+			_, err := s.db.CreateUser(context.Background(), par)
+			if err != nil {
+				return err
+			}
+			err = s.conf.SetUser(cmd.args[0])
+			if err != nil {
+				return err
+			}
+			fmt.Printf("User was created: %s\n", cmd.args[0])
+			return nil
+		}
+		fmt.Printf("Database error: %v\n", err)
+		return err
+	}
+	err = errors.New("user with such name already exist")
+	return err
+}
+
 func main() {
-	conf,err := config.Read()
+	const dbURL = "postgres://postgres:postgres@localhost:5432/gator"
+	conf, err := config.Read()
 	if err != nil {
 		fmt.Printf("%v\n", err)
 	}
+
+	db, err := sql.Open("postgres", dbURL)
+	dbQueries := database.New(db)
+
 	var newConf state
+	newConf.db = dbQueries
 	newConf.conf = &conf
+
 	var newCommands commands
 	newCommands.commands = make(map[string]func(*state, command) error)
-	newCommands.commands["login"] = handlerLogin 
+	newCommands.commands["login"] = handlerLogin
+	newCommands.register("register", handlerRegister)
 	if len(os.Args) < 2 {
 		fmt.Printf("no args")
 		os.Exit(1)
@@ -65,7 +117,9 @@ func main() {
 	newCommand.args = os.Args[2:]
 	err = newCommands.run(&newConf, newCommand)
 	if err != nil {
-			fmt.Printf("%v\n", err)
-			os.Exit(1)
-		}
+		fmt.Printf("%v\n", err)
+		os.Exit(1)
+	}
+
+
 }
