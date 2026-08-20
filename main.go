@@ -58,6 +58,36 @@ func handlerLogin(s *state, cmd command) error {
 	return nil
 }
 
+func handlerReset(s *state, cmd command) error {
+	err := s.db.ResetUsers(context.Background())
+	if err != nil {
+		fmt.Printf("Error during reset of db\n")
+		return err
+	}
+	fmt.Printf("Db was successfully reset\n")
+	return nil
+}
+
+func handlerUsers(s*state, cmd command) error {
+	users, err := s.db.GetUsers(context.Background())
+	if err != nil {
+		return err
+	}
+	if len(users) == 0{
+		err = errors.New("No users")
+		return err
+	}
+	for _, name := range users {
+
+		if name != s.conf.Username{
+			fmt.Printf("* %s\n", name)
+		}else{
+			fmt.Printf("* %s (current)\n", name)
+		}
+	}
+	return nil
+}
+
 func handlerRegister(s *state, cmd command) error {
 	if len(cmd.args) == 0 {
 		err := errors.New("no name")
@@ -86,7 +116,7 @@ func handlerRegister(s *state, cmd command) error {
 		fmt.Printf("Database error: %v\n", err)
 		return err
 	}
-	err = errors.New("user with such name already exist")
+	err = errors.New("User with such name already exist\n")
 	return err
 }
 
@@ -108,6 +138,8 @@ func main() {
 	newCommands.commands = make(map[string]func(*state, command) error)
 	newCommands.commands["login"] = handlerLogin
 	newCommands.register("register", handlerRegister)
+	newCommands.register("reset", handlerReset)
+	newCommands.register("users", handlerUsers)
 	if len(os.Args) < 2 {
 		fmt.Printf("no args")
 		os.Exit(1)
