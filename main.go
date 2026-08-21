@@ -3,10 +3,15 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/xml"
 	"errors"
 	"fmt"
+	"html"
+	"io"
+	"net/http"
 	"os"
 	"time"
+
 	"github.com/google/uuid"
 	_ "github.com/lib/pq"
 	"github.com/skookum-ua/BlogAggregator/internal/config"
@@ -25,6 +30,22 @@ type command struct {
 
 type commands struct {
 	commands map[string]func(*state, command) error
+}
+
+type RSSFeed struct {
+	Channel struct {
+		Title       string    `xml:"title"`
+		Link        string    `xml:"link"`
+		Description string    `xml:"description"`
+		Item        []RSSItem `xml:"item"`
+	} `xml:"channel"`
+}
+
+type RSSItem struct {
+	Title       string `xml:"title"`
+	Link        string `xml:"link"`
+	Description string `xml:"description"`
+	PubDate     string `xml:"pubDate"`
 }
 
 func (c *commands) run(s *state, cmd command) error {
@@ -120,6 +141,44 @@ func handlerRegister(s *state, cmd command) error {
 	return err
 }
 
+func fetchFeed(ctx context.Context, feedURL string) (*RSSFeed, error){
+	rec, err := http.NewRequestWithContext(ctx, http.MethodGet, feedURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	rec.Header.Set("Content-Type", "gator")
+	client := &http.Client{}
+	response, err := client.Do(rec)
+	if err != nil {
+		return nil, err
+	}
+	var v RSSFeed
+	data, err := io.ReadAll(response.Body)
+	xml.Unmarshal(data, &v) 
+	cleanTitle := html.UnescapeString(v.Channel.Title)
+	v.Channel.Title = cleanTitle
+	cleanDescription := html.UnescapeString(v.Channel.Description)
+	v.Channel.Description = cleanDescription
+	for i, item := range v.Channel.Item {
+		userAddress := &v.Channel.Item[i] 
+		cleanTitle := html.UnescapeString(item.Title)
+		cleanDescription := html.UnescapeString(item.Description)
+		userAddress.Title = cleanTitle
+		userAddress.Description = cleanDescription
+	}
+	return &v, nil
+
+}
+
+func handlerAgg(s *state, cmd command) error {
+	feed, err:= fetchFeed(context.Background(),"https://www.wagslane.dev/index.xml")
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%v", feed)
+	return nil
+}
+
 func main() {
 	const dbURL = "postgres://postgres:postgres@localhost:5432/gator"
 	conf, err := config.Read()
@@ -140,6 +199,7 @@ func main() {
 	newCommands.register("register", handlerRegister)
 	newCommands.register("reset", handlerReset)
 	newCommands.register("users", handlerUsers)
+	newCommands.register("agg", handlerAgg)
 	if len(os.Args) < 2 {
 		fmt.Printf("no args")
 		os.Exit(1)
