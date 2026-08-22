@@ -119,7 +119,7 @@ func handlerAddFeed(s *state, cmd command) error {
 		err := errors.New("no url")
 		return err
 	}
-		urlParam := sql.NullString{
+	urlParam := sql.NullString{
     String: cmd.args[1],
     Valid:  true,
 	}
@@ -134,8 +134,9 @@ func handlerAddFeed(s *state, cmd command) error {
 	_, err = s.db.GetUrl(context.Background(), urlParam)
 	if err != nil {
 		if  errors.Is(err, sql.ErrNoRows) {
+			feedid := uuid.New()
 			par := database.CreateFeedParams{
-				ID:        uuid.New(),
+				ID:        feedid,
 				CreatedAt: time.Now(),
 				UpdatedAt: time.Now(),
 				Name:      nameParam,
@@ -150,6 +151,15 @@ func handlerAddFeed(s *state, cmd command) error {
 			if err != nil {
 				return err
 			}
+
+			par2 := database.CreateFeedFollowParams{
+					ID:        uuid.New(),
+					CreatedAt: time.Now(),
+					UpdatedAt: time.Now(),
+					UserID: user,
+					FeedID: feedid,
+				}
+			s.db.CreateFeedFollow(context.Background(), par2)
 			
 			fmt.Printf("Feed was created: %s\n", cmd.args[0])
 			return nil
@@ -231,6 +241,57 @@ func handlerAgg(s *state, cmd command) error {
 	return nil
 }
 
+func handlerFollowing(s *state, cmd command) error {
+
+	user, err := s.db.GetUserId(context.Background(), s.conf.Username)
+	if err != nil {
+		return err
+	}
+
+	feeds, err := s.db.GetFeedFollowsForUser(context.Background(), user)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("User %s following feeds:\n", feeds[0].UserName)
+	for _, item := range feeds{
+		fmt.Printf("%s\n", item.FeedName.String)
+	}
+	return nil
+
+
+}
+
+func handlerFollow(s *state, cmd command) error {
+	if len(cmd.args) == 0 {
+		err := errors.New("No url")
+		return err
+	}
+	urlParam := sql.NullString{
+    String: cmd.args[0],
+    Valid:  true,
+	}
+	feed, err := s.db.GetUrl(context.Background(), urlParam)
+	if err != nil {
+		return err
+	}
+	user, err := s.db.GetUserId(context.Background(), s.conf.Username)
+	if err != nil {
+		return err
+	}
+	par := database.CreateFeedFollowParams{
+				ID:        uuid.New(),
+				CreatedAt: time.Now(),
+				UpdatedAt: time.Now(),
+				UserID: user,
+				FeedID: feed.ID,
+			}
+	_, err = s.db.CreateFeedFollow(context.Background(), par)
+	if err != nil {
+		return err
+	}
+	return nil
+}
+
 func handlerFeeds(s *state, cmd command) error {
 	feed, err := s.db.GetFeed(context.Background())
 	if err != nil {
@@ -241,6 +302,8 @@ func handlerFeeds(s *state, cmd command) error {
 	}
 	return nil
 }
+
+
 
 func main() {
 	const dbURL = "postgres://postgres:postgres@localhost:5432/gator"
@@ -265,6 +328,8 @@ func main() {
 	newCommands.register("agg", handlerAgg)
 	newCommands.register("addfeed", handlerAddFeed)
 	newCommands.register("feeds", handlerFeeds)
+	newCommands.register("follow", handlerFollow)
+	newCommands.register("following", handlerFollowing)
 	if len(os.Args) < 2 {
 		fmt.Printf("no args")
 		os.Exit(1)
