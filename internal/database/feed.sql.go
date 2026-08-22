@@ -23,7 +23,7 @@ VALUES (
     $5,
     $6
 )
-RETURNING id, created_at, updated_at, name, url, user_id
+RETURNING id, created_at, updated_at, name, url, user_id, last_fetched_at
 `
 
 type CreateFeedParams struct {
@@ -52,6 +52,7 @@ func (q *Queries) CreateFeed(ctx context.Context, arg CreateFeedParams) (Feed, e
 		&i.Name,
 		&i.Url,
 		&i.UserID,
+		&i.LastFetchedAt,
 	)
 	return i, err
 }
@@ -94,8 +95,38 @@ func (q *Queries) GetFeed(ctx context.Context) ([]GetFeedRow, error) {
 	return items, nil
 }
 
+const getFeedIdByUrl = `-- name: GetFeedIdByUrl :one
+SELECT id FROM feed WHERE url = $1
+`
+
+func (q *Queries) GetFeedIdByUrl(ctx context.Context, url sql.NullString) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, getFeedIdByUrl, url)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const getNextFeedToFetch = `-- name: GetNextFeedToFetch :one
+SELECT id, created_at, updated_at, name, url, user_id, last_fetched_at FROM feed ORDER BY updated_at ASC NULLS FIRST LIMIT 1
+`
+
+func (q *Queries) GetNextFeedToFetch(ctx context.Context) (Feed, error) {
+	row := q.db.QueryRowContext(ctx, getNextFeedToFetch)
+	var i Feed
+	err := row.Scan(
+		&i.ID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Name,
+		&i.Url,
+		&i.UserID,
+		&i.LastFetchedAt,
+	)
+	return i, err
+}
+
 const getUrl = `-- name: GetUrl :one
-SELECT id, created_at, updated_at, name, url, user_id FROM feed WHERE url = $1
+SELECT id, created_at, updated_at, name, url, user_id, last_fetched_at FROM feed WHERE url = $1
 `
 
 func (q *Queries) GetUrl(ctx context.Context, url sql.NullString) (Feed, error) {
@@ -108,6 +139,19 @@ func (q *Queries) GetUrl(ctx context.Context, url sql.NullString) (Feed, error) 
 		&i.Name,
 		&i.Url,
 		&i.UserID,
+		&i.LastFetchedAt,
 	)
 	return i, err
+}
+
+const markFeedFetched = `-- name: MarkFeedFetched :exec
+UPDATE feed
+SET last_fetched_at= NOW(),
+    updated_at = NOW()
+WHERE id = $1
+`
+
+func (q *Queries) MarkFeedFetched(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.ExecContext(ctx, markFeedFetched, id)
+	return err
 }
