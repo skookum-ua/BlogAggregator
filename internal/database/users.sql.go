@@ -63,6 +63,17 @@ func (q *Queries) GetUser(ctx context.Context, name string) (User, error) {
 	return i, err
 }
 
+const getUserId = `-- name: GetUserId :one
+SELECT id FROM users WHERE name = $1
+`
+
+func (q *Queries) GetUserId(ctx context.Context, name string) (uuid.UUID, error) {
+	row := q.db.QueryRowContext(ctx, getUserId, name)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getUsers = `-- name: GetUsers :many
 SELECT name FROM users
 `

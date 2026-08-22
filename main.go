@@ -89,7 +89,7 @@ func handlerReset(s *state, cmd command) error {
 	return nil
 }
 
-func handlerUsers(s*state, cmd command) error {
+func handlerUsers(s *state, cmd command) error {
 	users, err := s.db.GetUsers(context.Background())
 	if err != nil {
 		return err
@@ -109,6 +109,58 @@ func handlerUsers(s*state, cmd command) error {
 	return nil
 }
 
+func handlerAddFeed(s *state, cmd command) error {
+
+	if len(cmd.args) == 0 {
+		err := errors.New("no name and url")
+		return err
+	}
+	if len(cmd.args) == 1 {
+		err := errors.New("no url")
+		return err
+	}
+		urlParam := sql.NullString{
+    String: cmd.args[1],
+    Valid:  true,
+	}
+	nameParam := sql.NullString{
+    String: cmd.args[0],
+    Valid:  true,
+	}
+	user, err := s.db.GetUserId(context.Background(), s.conf.Username)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.GetUrl(context.Background(), urlParam)
+	if err != nil {
+		if  errors.Is(err, sql.ErrNoRows) {
+			par := database.CreateFeedParams{
+				ID:        uuid.New(),
+				CreatedAt: time.Now(),
+				UpdatedAt: time.Now(),
+				Name:      nameParam,
+				Url:	   urlParam,
+				UserID: uuid.NullUUID{
+					UUID:  user,
+					Valid: true,
+				},
+
+			}
+			_, err := s.db.CreateFeed(context.Background(), par)
+			if err != nil {
+				return err
+			}
+			
+			fmt.Printf("Feed was created: %s\n", cmd.args[0])
+			return nil
+		}
+		fmt.Printf("Database error: %v\n", err)
+		return err
+	}
+	err = errors.New("User with such name already exist\n")
+	return err
+
+}
 func handlerRegister(s *state, cmd command) error {
 	if len(cmd.args) == 0 {
 		err := errors.New("no name")
@@ -179,6 +231,17 @@ func handlerAgg(s *state, cmd command) error {
 	return nil
 }
 
+func handlerFeeds(s *state, cmd command) error {
+	feed, err := s.db.GetFeed(context.Background())
+	if err != nil {
+		return err
+	}
+	for _, item := range feed{
+		fmt.Printf("name: %s, url: %s, username: %s\n", item.Name.String, item.Url.String, item.Username)
+	}
+	return nil
+}
+
 func main() {
 	const dbURL = "postgres://postgres:postgres@localhost:5432/gator"
 	conf, err := config.Read()
@@ -200,6 +263,8 @@ func main() {
 	newCommands.register("reset", handlerReset)
 	newCommands.register("users", handlerUsers)
 	newCommands.register("agg", handlerAgg)
+	newCommands.register("addfeed", handlerAddFeed)
+	newCommands.register("feeds", handlerFeeds)
 	if len(os.Args) < 2 {
 		fmt.Printf("no args")
 		os.Exit(1)

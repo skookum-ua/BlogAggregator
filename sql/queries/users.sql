@@ -13,3 +13,5 @@ SELECT * FROM users WHERE name = $1;
 DELETE FROM users;
 -- name: GetUsers :many
 SELECT name FROM users;
+-- name: GetUserId :one
+SELECT id FROM users WHERE name = $1;
